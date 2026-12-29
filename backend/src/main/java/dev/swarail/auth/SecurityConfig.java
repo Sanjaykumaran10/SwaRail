@@ -22,7 +22,12 @@ public class SecurityConfig {
     static final String ISSUER = "swarail";
 
     @Bean
-    SecretKey jwtKey(@Value("${SWARAIL_JWT_SECRET:}") String configured) {
+    SecretKey jwtKey(@Value("${SWARAIL_JWT_SECRET:}") String configured,
+                     @Value("${swarail.security.require-secure-config:false}") boolean requireSecure,
+                     @Value("${spring.datasource.password}") String databasePassword) {
+        if (requireSecure && (configured.isBlank() || databasePassword.length()<24 ||
+                databasePassword.equals("swarail_local")))
+            throw new IllegalArgumentException("Deployment requires an explicit JWT key and a strong database password.");
         byte[] bytes;
         if (configured.isBlank()) {
             bytes = new byte[32];
@@ -57,7 +62,7 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/stations", "/api/trains/**", "/api/availability").permitAll()
-                .requestMatchers("/actuator/health", "/actuator/info", "/actuator/metrics/**", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html", "/error").permitAll()
+                .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info", "/actuator/metrics/**", "/actuator/prometheus", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html", "/error").permitAll()
                 .anyRequest().authenticated())
             .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> {}))
             .build();
