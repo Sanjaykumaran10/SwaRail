@@ -124,6 +124,17 @@ python3 scripts/benchmark_search.py --label cached
 
 Wait for the API health check after each restart. The script warms up the route, measures concurrent HTTP requests, verifies equivalent responses, and reports throughput, p50 and p95. CI also prints a small service-level benchmark from real Redis/PostgreSQL; neither is a production capacity estimate. Local metrics: `/actuator/metrics/swarail.search.cache`, `/actuator/metrics/swarail.outbox.publish`, `/actuator/metrics/swarail.notification.consume`. Metrics appear after activity. Restrict metrics and broker access before exposing any services publicly.
 
+#### Measured results
+
+[Phase 3 CI run (29 Dec 2026)](https://github.com/Sanjaykumaran10/SwaRail/actions/runs/52464342493), real PostgreSQL and Redis, 100 alternating warmed service-level calls per mode:
+
+| Search | p50 | p95 |
+|---|---:|---:|
+| Database only | 2.491 ms | 3.144 ms |
+| Warm Redis | 0.590 ms | 0.854 ms |
+
+The p95 reduction was about 73% in this controlled demo workload. Results are environment-dependent, use the small seeded timetable and exclude HTTP overhead. CI also passed all 17 tests (including 100 simultaneous booking requests for 10 seats, verifying 10 confirmed and 90 waitlisted). Native HTTP baseline without Redis: 200 requests, 10 workers, 0 errors, 118.29 requests/second; p50 75.378 ms and p95 132.341 ms. This HTTP run is not a cached/uncached comparison.
+
 See [architecture notes](docs/architecture.md) for the domain model, invariants and event delivery design.
 
 ## Roadmap
