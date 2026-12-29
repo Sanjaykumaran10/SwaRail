@@ -16,8 +16,21 @@ jobs:
           java-version: 21
           cache: maven
           cache-dependency-path: backend/pom.xml
-      - name: Unit and PostgreSQL integration tests
+      - name: Unit and PostgreSQL, Redis, Kafka integration tests
         run: mvn -B -f backend/pom.xml verify
+      - name: Require all integration tests to execute
+        run: |
+          python3 - <<'PYTEST'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          reports = list(Path("backend/target/surefire-reports").glob("TEST-*.xml"))
+          assert reports, "No test reports"
+          for report in reports:
+              suite = ET.parse(report).getroot()
+              assert int(suite.attrib.get("skipped", "0")) == 0, f"Skipped test: {report.name}"
+          PYTEST
+      - name: Validate Compose configuration
+        run: docker compose config --quiet
   frontend:
     runs-on: ubuntu-latest
     defaults:

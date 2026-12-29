@@ -19,6 +19,13 @@ SwaRail is an original train journey planner and reservation-system learning pro
 - Live inventory for the **fictional demo** train timetable. A non-overlapping passenger may reuse the same seat after disembarkation.
 - No real passengers, payment, live railway integration, passenger identity verification, or admin editing. Use fictional account details. This is a local development project, not a production-ready ticketing service.
 
+## Phase 3 — Cache and asynchronous booking events
+
+- Redis stores static route segments for five minutes; date-specific results are calculated per request. Availability and seat reservations always use PostgreSQL. Cache misses or Redis failures fall back to the database.
+- Every booking, cancellation and waitlist promotion writes a transactional outbox event in the same PostgreSQL transaction as the booking. A scheduled publisher leases pending events, sends them to Kafka with acknowledgments, and retries failures with backoff.
+- A Kafka consumer stores in-app booking notifications using the event ID as a unique key. It acknowledges after the database transaction succeeds; duplicate delivery is safe. Invalid event JSON is sent to a dead-letter topic for inspection.
+- Notifications are eventually consistent. Open **Notifications** and refresh after a booking; no SMS, real email or external delivery is configured. Single-node Kafka and Redis are for local learning, not a highly available production deployment.
+
 ## Run locally
 
 ### Docker Compose (recommended)
@@ -34,7 +41,7 @@ Open:
 - Swagger UI: http://localhost:8080/swagger-ui/index.html
 - Health check: http://localhost:8080/actuator/health
 
-Ports intentionally bind only to the local machine. Docker Compose creates and persists a PostgreSQL volume. Stop with `docker compose down`. Use `docker compose down -v` only if you intentionally want to delete local database data.
+Ports intentionally bind only to the local machine. Docker Compose starts PostgreSQL, Redis, Kafka, the API and the web app. It persists PostgreSQL and Kafka data in named volumes; Redis is an ephemeral cache. Stop with `docker compose down`. Use `docker compose down -v` only if you intentionally want to delete local database data.
 
 ### Native development
 
@@ -59,6 +66,8 @@ npm ci
 npm start
 ```
 
+Native development starts with cache and messaging disabled; bookings still create pending outbox events. To use Phase 3 services, set `SWARAIL_CACHE_ENABLED=true`, `SWARAIL_MESSAGING_ENABLED=true`, `REDIS_HOST`, `REDIS_PORT` and `KAFKA_BOOTSTRAP_SERVERS` for your running Redis/Kafka instances. Compose enables both features by default.
+
 Visit http://localhost:4200. The Angular dev proxy forwards /api to the backend. Set DATABASE_URL, DATABASE_USER and DATABASE_PASSWORD environment variables to override local defaults. If you already run PostgreSQL on port 5432, stop that instance before using the Compose database, or use your existing instance and native steps.
 
 ## REST API
@@ -74,6 +83,8 @@ Visit http://localhost:4200. The Angular dev proxy forwards /api to the backend.
 | GET | /api/availability?trainNumber=SR101&from=SMVB&to=TUP&date=YYYY-MM-DD | Segment seat count |
 | POST | /api/bookings | Reserve seats or waitlist (Bearer JWT, client-generated UUID requestId) |
 | GET | /api/bookings | Own booking history |
+| GET | /api/notifications | Own in-app booking notifications (Bearer JWT) |
+| POST | /api/notifications/{id}/read | Mark own notification read (Bearer JWT) |
 | GET | /api/bookings/{pnr} | Own booking and PNR |
 | POST | /api/bookings/{pnr}/cancel | Cancel own reservation; releases seats and promotes eligible waitlist |
 
@@ -86,7 +97,7 @@ cd backend
 mvn verify
 ```
 
-The unit tests use a fixed clock. The integration tests use Testcontainers with a real PostgreSQL 17 instance and are skipped when Docker is unavailable. GitHub Actions runs the integration tests on an Ubuntu runner with Docker.
+The unit tests use a fixed clock. The integration tests use Testcontainers with a real PostgreSQL 17, Redis and Kafka containers and are skipped when Docker is unavailable. GitHub Actions runs the integration tests on an Ubuntu runner with Docker.
 
 ```bash
 cd frontend
@@ -100,13 +111,26 @@ For booking, open a result's **Check seats** panel, create a demo account, reser
 
 Run `python3 scripts/reservation_smoke.py` against a started local stack to exercise registration, booking, identical retry, ownership and cancellation. The script creates unique fictional test accounts and cancels its reservation.
 
-See [architecture notes](docs/architecture.md) for the domain model and Phase 2 plan.
+### Compare search latency
+
+With Compose running, execute:
+
+```bash
+SWARAIL_CACHE_ENABLED=false docker compose up -d --no-deps --force-recreate api
+python3 scripts/benchmark_search.py --label uncached
+SWARAIL_CACHE_ENABLED=true docker compose up -d --no-deps --force-recreate api
+python3 scripts/benchmark_search.py --label cached
+```
+
+Wait for the API health check after each restart. The script warms up the route, measures concurrent HTTP requests, verifies equivalent responses, and reports throughput, p50 and p95. CI also prints a small service-level benchmark from real Redis/PostgreSQL; neither is a production capacity estimate. Local metrics: `/actuator/metrics/swarail.search.cache`, `/actuator/metrics/swarail.outbox.publish`, `/actuator/metrics/swarail.notification.consume`. Metrics appear after activity. Restrict metrics and broker access before exposing any services publicly.
+
+See [architecture notes](docs/architecture.md) for the domain model, invariants and event delivery design.
 
 ## Roadmap
 
 1. **Phase 1:** Search and route foundation.
 2. **Phase 2 (implemented):** Authentication, per-service-date inventory, concurrent seat booking, cancellation, PNR and waitlist.
-3. **Phase 3:** Redis cache, Kafka events, background workers, retries and load tests.
+3. **Phase 3 (implemented):** Redis cache, Kafka events, background workers, retries and load tests.
 4. **Phase 4:** Docker deployment, AWS, observability and CI/CD.
 5. **Phase 5:** Measure bottlenecks and selectively introduce distributed services, Kubernetes and Terraform.
 

@@ -11,16 +11,17 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
-@Transactional(readOnly = true)
 public class TrainSearchService {
     private final RouteStopRepository routes;
     private final StationRepository stations;
     private final Clock clock;
+    private final TrainSearchCache cache;
 
-    public TrainSearchService(RouteStopRepository routes, StationRepository stations, Clock clock) {
+    public TrainSearchService(RouteStopRepository routes, StationRepository stations, Clock clock, TrainSearchCache cache) {
         this.routes = routes;
         this.stations = stations;
         this.clock = clock;
+        this.cache = cache;
     }
 
     public List<TrainResult> search(String from, String to, LocalDate date) {
@@ -33,10 +34,12 @@ public class TrainSearchService {
         if (origin.equals(destination)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose different origin and destination stations.");
         }
-        if (!stations.existsById(origin) || !stations.existsById(destination)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown station code.");
-        }
-        return routes.findSegments(origin, destination).stream()
+        return cache.get(origin,destination,() -> {
+            if (!stations.existsById(origin) || !stations.existsById(destination)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown station code.");
+            }
+            return routes.findSegments(origin, destination);
+        }).stream()
             .map(segment -> toResult(segment, date))
             .sorted(Comparator.comparing(TrainResult::departure).thenComparing(TrainResult::number))
             .toList();
@@ -53,6 +56,7 @@ public class TrainSearchService {
             segment.arrivalMinute() - departureMinutes, segment.seatCapacity());
     }
 
+    @Transactional(readOnly = true)
     public List<StopResponse> timetable(String number) {
         var stops = routes.findTimetable(number.strip().toUpperCase(Locale.ROOT));
         if (stops.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Train not found.");
