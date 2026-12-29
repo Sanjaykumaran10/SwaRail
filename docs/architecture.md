@@ -55,3 +55,25 @@ Passwords use BCrypt (cost 12), accounts have normalized unique emails, and cred
 ### Tests
 
 The integration suite uses PostgreSQL Testcontainers. It checks 100 concurrent attempts for ten seats (exactly ten confirmed, ninety waitlisted), segment non-overlap, waitlist promotion, identical request retries, authorization, ownership, login and cancellation. Phase 1 tests remain active.
+
+## Phase 3: Redis and Kafka
+
+```mermaid
+flowchart LR
+  Passenger --> API
+  API --> Cache[Redis route cache]
+  API --> DB[(PostgreSQL)]
+  DB --> Publisher[Leased outbox publisher]
+  Publisher --> Kafka[Kafka booking events]
+  Kafka --> Consumer[Notification consumer]
+  Consumer --> DB
+  API --> Passenger
+```
+
+Search keys contain the normalized origin and destination, not dates or accounts. Cached values are static route segments with a five-minute TTL; the API computes the requested dates per search. Timetable data changes may be stale for up to that TTL; seat availability is never cached.
+
+A transaction writes both the booking state and the outbox record. A publisher claims work with `FOR UPDATE SKIP LOCKED` and a 30-second lease; it releases locks before network calls. Kafka acknowledgment precedes marking the row published. Failed delivery is retried with exponential backoff capped at 60 seconds; a crashed publisher's lease expires. This protocol gives at-least-once delivery, not exactly-once Kafka publishing. SQL primary-key deduplication gives one notification per event ID. The listener acknowledges only after its database write returns. An invalid message goes to a DLT; transient consumer failures are retried.
+
+An outage can leave pending events, but booking/cancellation commits remain independent of Kafka and seat consistency remains in PostgreSQL. Notifications are historical events sorted by occurrence time, not a live booking-status projection; retry may reorder delivery. Check My bookings for the current state. The local broker has one replica and is not a production durability guarantee; monitor backlog and DLT, define retention/replay policy, enable broker security and replication before production.
+
+The Phase 3 integration test checks cache equivalence across journey dates, TTL and hits, booking/cancellation/promotion delivery, idempotent duplicate consumption and account isolation. It prints service-level p50/p95 (100 alternating warmed cached/uncached calls on the same test runner). The separate HTTP benchmark can compare concurrent requests on the same local stack.

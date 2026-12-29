@@ -1,6 +1,8 @@
 package dev.swarail.booking;
 
 import jakarta.validation.constraints.*;
+import dev.swarail.messaging.BookingEvent;
+import dev.swarail.messaging.OutboxStore;
 import java.time.*;
 import java.util.*;
 import org.springframework.http.HttpStatus;
@@ -27,7 +29,7 @@ public class BookingService {
     private record Segment(String number, int capacity, String from, String to, int fromOrder, int toOrder,
                            LocalDate serviceDate, LocalDateTime departure, LocalDateTime arrival) {}
     private record ServiceRun(long id, int capacity) {}
-    private record BookingRow(String pnr, long serviceId, String trainNumber, String trainName,
+    private record BookingRow(String pnr, UUID accountId, long serviceId, String trainNumber, String trainName,
                               String from, String to, int fromOrder, int toOrder,
                               LocalDateTime departure, LocalDateTime arrival, LocalDate serviceDate,
                               int quantity, boolean allowWaitlist, String status, List<Integer> seats) {}
@@ -39,7 +41,7 @@ public class BookingService {
         """;
     private static final RowMapper<BookingRow> BOOKING_MAPPER = (rs, n) -> {
         Integer[] seats = (Integer[]) rs.getArray("seat_numbers").getArray();
-        return new BookingRow(rs.getString("pnr"), rs.getLong("service_id"), rs.getString("train_number"),
+        return new BookingRow(rs.getString("pnr"), rs.getObject("account_id",UUID.class), rs.getLong("service_id"), rs.getString("train_number"),
             rs.getString("train_name"), rs.getString("from_code"), rs.getString("to_code"),
             rs.getInt("from_order"), rs.getInt("to_order"),
             rs.getObject("departure_time", LocalDateTime.class), rs.getObject("arrival_time", LocalDateTime.class),
@@ -49,8 +51,9 @@ public class BookingService {
 
     private final JdbcTemplate jdbc;
     private final Clock clock;
+    private final OutboxStore outbox;
 
-    public BookingService(JdbcTemplate jdbc, Clock clock) { this.jdbc = jdbc; this.clock = clock; }
+    public BookingService(JdbcTemplate jdbc, Clock clock,OutboxStore outbox) { this.jdbc = jdbc; this.clock = clock; this.outbox=outbox; }
 
     @Transactional(readOnly = true)
     public Availability availability(String train, String from, String to, LocalDate date) {
@@ -107,6 +110,7 @@ public class BookingService {
                 segment.departure(),segment.arrival(),request.quantity(),request.allowWaitlist(),
                 confirmed ? "CONFIRMED" : "WAITLISTED",arrayLiteral(seats));
         if (confirmed) occupy(run.id(),pnr,segment.fromOrder(),segment.toOrder(),seats);
+        outbox.enqueue(account,pnr,confirmed ? BookingEvent.Type.BOOKING_CONFIRMED : BookingEvent.Type.BOOKING_WAITLISTED);
         return view(ownedBooking(account,pnr));
     }
 
@@ -130,6 +134,7 @@ public class BookingService {
         if (current.status().equals("CANCELLED")) return view(current);
         checkFuture(current.departure());
         jdbc.update("UPDATE bookings SET status='CANCELLED',updated_at=CURRENT_TIMESTAMP WHERE pnr=?",current.pnr());
+        outbox.enqueue(account,current.pnr(),BookingEvent.Type.BOOKING_CANCELLED);
         if (current.status().equals("CONFIRMED")) {
             jdbc.update("DELETE FROM seat_reservations WHERE pnr=?",current.pnr());
             promoteWaitlist(run);
@@ -151,6 +156,7 @@ public class BookingService {
                 UPDATE bookings SET status='CONFIRMED',seat_numbers=CAST(? AS int[]),updated_at=CURRENT_TIMESTAMP
                 WHERE pnr=?
                 """,arrayLiteral(seats),candidate.pnr());
+            outbox.enqueue(candidate.accountId(),candidate.pnr(),BookingEvent.Type.WAITLIST_PROMOTED);
         }
     }
 

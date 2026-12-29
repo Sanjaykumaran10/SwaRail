@@ -13,7 +13,7 @@ class TrainSearchServiceTest {
     private final RouteStopRepository routes = mock(RouteStopRepository.class);
     private final StationRepository stations = mock(StationRepository.class);
     private final Clock clock = Clock.fixed(Instant.parse("2026-12-28T20:00:00Z"), ZoneId.of("Asia/Kolkata"));
-    private final TrainSearchService service = new TrainSearchService(routes, stations, clock);
+    private final TrainSearchService service = new TrainSearchService(routes, stations, clock, new TrainSearchCache(null,null,new io.micrometer.core.instrument.simple.SimpleMeterRegistry(),false,Duration.ofMinutes(5)));
     private final LocalDate date = LocalDate.of(2026,12,29);
 
     @BeforeEach void setup() {

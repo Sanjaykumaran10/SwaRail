@@ -14,6 +14,7 @@ interface Stop { order: number; code: string; name: string; arrivalMinute: numbe
 interface Search { from: string; to: string; date: string }
 interface AuthResponse { token: string; name: string; email: string; expiresInSeconds: number }
 interface Availability { availableSeats: number; capacity: number; serviceDate: string }
+interface BookingNotification { eventId: string; pnr: string; type: string; message: string; occurredAt: string; read: boolean }
 interface Booking {
   pnr: string; trainNumber: string; trainName: string; fromCode: string; toCode: string;
   departure: string; arrival: string; serviceDate: string; quantity: number;
@@ -65,6 +66,11 @@ export class AppComponent implements OnInit {
   bookingResult: Booking | null = null;
   private requestId = '';
   showBookings = false;
+  showNotifications = false;
+  notifications: BookingNotification[] = [];
+  notificationsBusy = false;
+  notificationError = '';
+  readingNotification: string | null = null;
   bookings: Booking[] = [];
   bookingsBusy = false;
   bookingsError = '';
@@ -177,6 +183,9 @@ export class AppComponent implements OnInit {
     if (this.bookingBusy || this.cancellationBusy || this.authBusy) return;
     this.authToken = '';
     this.accountName = '';
+    this.showNotifications = false;
+    this.notifications = [];
+    this.notificationError = '';
     this.authPassword = '';
     this.showBookings = false;
     this.bookings = [];
@@ -233,7 +242,7 @@ export class AppComponent implements OnInit {
       error: error => {
         this.bookingError = this.errorMessage(error, 'Request could not be confirmed. Retry with the same details or check My bookings.');
         if (error instanceof HttpErrorResponse && error.status === 401) {
-          this.authToken = ''; this.accountName = ''; this.openAuth();
+          this.authToken = ''; this.accountName = ''; this.showNotifications = false; this.notifications = []; this.openAuth();
           this.authError = 'Your session expired. Sign in again to retry.';
         }
         this.refreshAvailability();
@@ -281,6 +290,32 @@ export class AppComponent implements OnInit {
       },
       error: error => { this.bookingsError = this.errorMessage(error, 'Cancellation failed. Retry or refresh your bookings.'); }
     });
+  }
+
+  loadNotifications(): void {
+    if (!this.authToken || this.notificationsBusy || this.readingNotification) return;
+    const token = this.authToken;
+    this.showNotifications = true;
+    this.notificationError = '';
+    this.notificationsBusy = true;
+    this.scrollTo('notifications-panel');
+    this.http.get<BookingNotification[]>('/api/notifications', this.authOptions())
+      .pipe(finalize(() => this.notificationsBusy = false)).subscribe({
+        next: items => { if (this.authToken === token) this.notifications = items; },
+        error: error => { if (this.authToken === token) this.notificationError = this.errorMessage(error, 'Could not load notifications.'); }
+      });
+  }
+
+  markNotificationRead(eventId: string): void {
+    if (!this.authToken || this.readingNotification || this.notificationsBusy) return;
+    const token = this.authToken;
+    this.readingNotification = eventId;
+    this.notificationError = '';
+    this.http.post<BookingNotification>('/api/notifications/' + encodeURIComponent(eventId) + '/read', {}, this.authOptions())
+      .pipe(finalize(() => this.readingNotification = null)).subscribe({
+        next: item => { if (this.authToken === token) this.notifications = this.notifications.map(n => n.eventId === item.eventId ? item : n); },
+        error: error => { if (this.authToken === token) this.notificationError = this.errorMessage(error, 'Could not mark notification as read.'); }
+      });
   }
 
   private authOptions(): {headers: HttpHeaders} {
