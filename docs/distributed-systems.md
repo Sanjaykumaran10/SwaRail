@@ -98,7 +98,7 @@ for name in api worker web; do "${K[@]}" rollout status "deployment/$name" --tim
 "${K[@]}" port-forward --address=127.0.0.1 svc/web 4200:80
 ```
 
-Visit http://localhost:4200. In another terminal, run the traffic benchmark against the same URL. All Services are ClusterIP/headless: no node ports or public service exposure. The two stateful single-replica services use persistent volume claims. Kubernetes Secrets in the lab are not a production secret-management solution; restrict access to the cluster.
+Visit http://localhost:4200. In another terminal, run the traffic benchmark against the same URL. All Services are ClusterIP/headless: no node ports or public service exposure. Application pods disable Kubernetes service-link environment injection and explicitly set numeric Redis port 6379: the default injected `REDIS_PORT=tcp://<service-ip>:6379` would otherwise collide with Spring Boot configuration and prevent startup. The two stateful single-replica services use persistent volume claims. Kubernetes Secrets in the lab are not a production secret-management solution; restrict access to the cluster.
 
 3. Practice scaling and recovery:
 
