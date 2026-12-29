@@ -1,0 +1,5 @@
+#!/bin/sh
+# Sourced before Nginx's official envsubst template handler.
+export SWARAIL_API_HOST="${SWARAIL_API_HOST:-api}"
+export SWARAIL_DNS_RESOLVER="${SWARAIL_DNS_RESOLVER:-$(awk '/^nameserver / {print $2; exit}' /etc/resolv.conf)}"
+test -n "$SWARAIL_DNS_RESOLVER"

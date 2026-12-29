@@ -151,7 +151,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "swarail_outbox_pending",
+          "expr": "max(swarail_outbox_pending)",
           "legendFormat": "Pending",
           "datasource": {
             "type": "prometheus",
@@ -190,7 +190,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "swarail_outbox_oldest_age_seconds",
+          "expr": "max(swarail_outbox_oldest_age_seconds)",
           "legendFormat": "Oldest",
           "datasource": {
             "type": "prometheus",

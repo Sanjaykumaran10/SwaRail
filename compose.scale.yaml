@@ -1,0 +1,11 @@
+# Local distributed-systems lab: keep only the web port published.
+# Deployment overlay already removes API ports and requires stable credentials.
+services:
+  api:
+    ports: !reset []
+    environment:
+      SWARAIL_JWT_SECRET: "${SWARAIL_JWT_SECRET:?Set one shared JWT signing key for replicas}"
+      SWARAIL_LAB_INSTANCE_HEADER: "true"
+  worker:
+    environment:
+      SWARAIL_JWT_SECRET: "${SWARAIL_JWT_SECRET:?Set one shared JWT signing key for replicas}"

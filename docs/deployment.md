@@ -12,12 +12,15 @@ flowchart LR
   A --> P[(PostgreSQL)]
   A --> R[(Redis)]
   A --> K[Kafka]
+  Worker[Background worker] --> K
+  Worker --> P
   M[Prometheus] -->|private :9090| A
+  M -->|private :9090| Worker
   G[Grafana] --> M
   Operator[Operator via SSM] -->|loopback port forward| G
 ```
 
-Caddy exposes 80 (ACME/HTTPS redirect) and 443 only. Database, broker, cache, app and frontend ports are not published in the deployment overlay. Prometheus and Grafana bind to loopback. Caddy blocks Actuator and Swagger routes at the public edge. The API management server uses a separate private container port; database availability is required for readiness, but optional cache or broker outages do not make the core booking service unready.
+Caddy exposes 80 (ACME/HTTPS redirect) and 443 only. Database, broker, cache, API, worker and frontend ports are not published in the deployment overlay. Prometheus and Grafana bind to loopback. Caddy blocks Actuator and Swagger routes at the public edge. The API and worker management servers use a separate private container port; database availability is required for readiness, but optional cache or broker outages do not make the core booking service unready.
 
 Containers restart after a host reboot, with database/Kafka and monitoring volumes retained. Caddy persists certificate data. Docker log rotation limits application stack logs; Prometheus retains up to seven days or approximately 1 GB of data. These are learning defaults, not service-level guarantees.
 

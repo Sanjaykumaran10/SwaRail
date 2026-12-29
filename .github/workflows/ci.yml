@@ -52,6 +52,7 @@ jobs:
       SWARAIL_SITE_ADDRESS: "http://:80"
       SWARAIL_API_BASE: http://127.0.0.1
       SWARAIL_SKIP_MANAGEMENT: "true"
+      SWARAIL_LAB_INSTANCE_HEADER: "true"
     steps:
       - uses: actions/checkout@v4
       - name: Prepare ephemeral CI-only credentials
@@ -67,7 +68,7 @@ jobs:
       - name: Validate isolated deployment configuration
         run: |
           docker compose -p swarail-deploy -f compose.yaml -f compose.deploy.yaml -f compose.monitoring.yaml config --format json |
-            python3 -c 'import json,sys; services=json.load(sys.stdin)["services"]; assert all(not services[n].get("ports") for n in ["db","redis","kafka","api","web"]); assert {str(p["published"]) for p in services["edge"]["ports"]}=={"80","443"}; assert all(p["host_ip"]=="127.0.0.1" for n in ["prometheus","grafana"] for p in services[n]["ports"])'
+            python3 -c 'import json,sys; services=json.load(sys.stdin)["services"]; assert all(not services[n].get("ports") for n in ["db","redis","kafka","api","worker","web"]); assert {str(p["published"]) for p in services["edge"]["ports"]}=={"80","443"}; assert all(p["host_ip"]=="127.0.0.1" for n in ["prometheus","grafana"] for p in services[n]["ports"])'
       - name: Build and start the real deployment stack
         run: docker compose -p swarail-deploy -f compose.yaml -f compose.deploy.yaml -f compose.monitoring.yaml up --build -d --wait --wait-timeout 240
       - name: Verify APIs through the public entry point
@@ -75,6 +76,22 @@ jobs:
           python3 scripts/deployment_smoke.py
           python3 scripts/smoke.py
           python3 scripts/reservation_smoke.py
+      - name: Measure and verify independent replicas
+        run: |
+          set -euo pipefail
+          compose=(docker compose -p swarail-deploy -f compose.yaml -f compose.deploy.yaml -f compose.monitoring.yaml)
+          test "$("${compose[@]}" exec -T worker curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/stations)" = 404
+          python3 scripts/distributed_smoke.py traffic --replicas 1 --label compose-single
+          "${compose[@]}" up --no-deps --no-build -d --wait --wait-timeout 180 --scale api=2 api
+          python3 scripts/distributed_smoke.py traffic --replicas 2 --label compose-scaled
+          python3 scripts/distributed_smoke.py targets
+          "${compose[@]}" stop worker
+          python3 scripts/distributed_smoke.py outage --state "$RUNNER_TEMP/worker-outage.json"
+          test "$("${compose[@]}" exec -T db psql -U swarail -d swarail -Atc 'SELECT count(*) >= 2 FROM booking_outbox WHERE published_at IS NULL')" = t
+          "${compose[@]}" up --no-deps --no-build -d --wait --wait-timeout 180 --scale worker=2 worker
+          python3 scripts/distributed_smoke.py recover --state "$RUNNER_TEMP/worker-outage.json"
+          "${compose[@]}" exec -T db psql -v ON_ERROR_STOP=1 -U swarail -d swarail < scripts/distributed_fixture.sql
+          python3 scripts/distributed_smoke.py race
       - name: Verify backup and restore on the disposable CI database
         run: |
           touch "$RUNNER_TEMP/swarail.env"
@@ -88,7 +105,7 @@ jobs:
         if: failure()
         run: |
           docker compose -p swarail-deploy -f compose.yaml -f compose.deploy.yaml -f compose.monitoring.yaml ps -a
-          docker compose -p swarail-deploy -f compose.yaml -f compose.deploy.yaml -f compose.monitoring.yaml logs --tail=80 api kafka edge prometheus grafana
+          docker compose -p swarail-deploy -f compose.yaml -f compose.deploy.yaml -f compose.monitoring.yaml logs --tail=80 api worker kafka edge prometheus grafana
       - name: Remove disposable containers and volumes
         if: always()
         run: docker compose -p swarail-deploy -f compose.yaml -f compose.deploy.yaml -f compose.monitoring.yaml down -v --remove-orphans
@@ -103,3 +120,86 @@ jobs:
         run: |
           python -m pip install cfn-lint
           cfn-lint -r ap-south-1 -t infra/aws/swarail-demo.yaml
+  kubernetes-lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SWARAIL_API_BASE: http://127.0.0.1:4200
+      SWARAIL_SKIP_MANAGEMENT: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create disposable local Kubernetes cluster
+        uses: helm/kind-action@v1.12.0
+        with:
+          cluster_name: swarail
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.12.2"
+          terraform_wrapper: false
+      - name: Terraform format, validate, plan and apply namespace and quota (local kind only)
+        working-directory: infra/terraform/lab
+        run: |
+          set -euo pipefail
+          test "$(kubectl config current-context)" = kind-swarail
+          export TF_VAR_kubeconfig_path="${KUBECONFIG:-$HOME/.kube/config}"
+          terraform fmt -check
+          terraform init -input=false
+          terraform validate
+          terraform plan -input=false -out=lab.tfplan
+          terraform apply -input=false lab.tfplan
+          kubectl -n swarail-lab get resourcequota lab-object-quota
+      - name: Build and load application images
+        run: |
+          docker build -t swarail-backend:lab backend
+          docker build -t swarail-web:lab frontend
+          kind load docker-image --name swarail swarail-backend:lab swarail-web:lab
+      - name: Deploy stateful dependencies and pods
+        run: |
+          set -euo pipefail
+          db=$(openssl rand -hex 32)
+          jwt=$(openssl rand -base64 32)
+          echo "::add-mask::$db"
+          echo "::add-mask::$jwt"
+          kubectl -n swarail-lab create secret generic swarail-secrets --from-literal=database-password="$db" --from-literal=jwt-secret="$jwt"
+          kubectl -n swarail-lab apply -f infra/k8s/data.yaml
+          kubectl -n swarail-lab rollout status statefulset/db --timeout=240s
+          kubectl -n swarail-lab rollout status statefulset/kafka --timeout=240s
+          kubectl -n swarail-lab rollout status deployment/redis --timeout=180s
+          kubectl -n swarail-lab apply -f infra/k8s/app.yaml
+          for name in api worker web; do kubectl -n swarail-lab rollout status "deployment/$name" --timeout=300s; done
+      - name: Verify service routing, recovery, and real pod replacement
+        run: |
+          set -euo pipefail
+          k=(kubectl -n swarail-lab)
+          "${k[@]}" port-forward --address=127.0.0.1 svc/web 4200:80 >"$RUNNER_TEMP/port-forward.log" 2>&1 &
+          forward=$!
+          trap 'kill "$forward" 2>/dev/null || true' EXIT
+          python3 scripts/distributed_smoke.py traffic --replicas 2 --label kind-scaled
+          python3 scripts/smoke.py
+          python3 scripts/reservation_smoke.py
+          worker=$("${k[@]}" get pods -l app=worker -o name)
+          "${k[@]}" scale deployment/worker --replicas=0
+          if [[ -n "$worker" ]]; then "${k[@]}" wait --for=delete "$worker" --timeout=120s; fi
+          python3 scripts/distributed_smoke.py outage --state "$RUNNER_TEMP/kind-outage.json"
+          "${k[@]}" scale deployment/worker --replicas=2
+          "${k[@]}" rollout status deployment/worker --timeout=240s
+          python3 scripts/distributed_smoke.py recover --state "$RUNNER_TEMP/kind-outage.json"
+          "${k[@]}" exec -i statefulset/db -- psql -v ON_ERROR_STOP=1 -U swarail -d swarail < scripts/distributed_fixture.sql
+          python3 scripts/distributed_smoke.py race
+          victim=$("${k[@]}" get pods -l app=api -o jsonpath='{.items[0].metadata.name}')
+          "${k[@]}" delete pod "$victim" --wait=false
+          curl -fsS --retry 8 --retry-all-errors --retry-delay 1 "$SWARAIL_API_BASE/api/stations" >/dev/null
+          "${k[@]}" wait --for=delete "pod/$victim" --timeout=120s
+          "${k[@]}" rollout status deployment/api --timeout=240s
+          python3 scripts/distributed_smoke.py traffic --replicas 2 --label kind-replaced
+          echo "SWARAIL_POD_REPLACEMENT service reachable and two API replicas serving again."
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          kubectl -n swarail-lab get pods,pvc,svc -o wide || true
+          kubectl -n swarail-lab get events --sort-by=.lastTimestamp | tail -40 || true
+          for name in api worker web kafka db; do kubectl -n swarail-lab logs -l "app=$name" --tail=70 --all-containers=true || true; done
+          cat "$RUNNER_TEMP/port-forward.log" 2>/dev/null || true
+      - name: Delete disposable cluster
+        if: always()
+        run: kind delete cluster --name swarail
