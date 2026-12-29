@@ -1,0 +1,56 @@
+# Use with compose.yaml on a prepared host; requires Compose v2.24.4+.
+x-run: &run
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  db:
+    <<: *run
+    environment:
+      POSTGRES_PASSWORD: "${SWARAIL_DB_PASSWORD:?Set a strong database password}"
+    ports: !reset []
+  redis:
+    <<: *run
+  kafka:
+    <<: *run
+  api:
+    <<: *run
+    environment:
+      DATABASE_PASSWORD: "${SWARAIL_DB_PASSWORD:?Set a strong database password}"
+      SWARAIL_JWT_SECRET: "${SWARAIL_JWT_SECRET:?Set a stable random signing key}"
+      SWARAIL_REQUIRE_SECURE_CONFIG: "true"
+      MANAGEMENT_SERVER_PORT: "9090"
+    ports: !reset []
+  web:
+    <<: *run
+    ports: !reset []
+    networks:
+      - default
+      - edge
+  edge:
+    <<: *run
+    image: caddy:2.10-alpine
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      SWARAIL_SITE_ADDRESS: "${SWARAIL_SITE_ADDRESS:?Set the public hostname}"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - edge
+
+networks:
+  edge:
+volumes:
+  caddy-data:
+  caddy-config:

@@ -7,7 +7,8 @@ RUN mvn -B -DskipTests package
 
 FROM eclipse-temurin:21-jre-jammy
 WORKDIR /app
-RUN groupadd --system swarail && useradd --system --gid swarail swarail
+RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system swarail && useradd --system --gid swarail swarail
 COPY --from=build /app/target/swarail-api-0.1.0.jar app.jar
 USER swarail
 EXPOSE 8080

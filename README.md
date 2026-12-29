@@ -133,16 +133,25 @@ Wait for the API health check after each restart. The script warms up the route,
 | Database only | 2.491 ms | 3.144 ms |
 | Warm Redis | 0.590 ms | 0.854 ms |
 
-The p95 reduction was about 73% in this controlled demo workload. Results are environment-dependent, use the small seeded timetable and exclude HTTP overhead. CI also passed all 17 tests (including 100 simultaneous booking requests for 10 seats, verifying 10 confirmed and 90 waitlisted). Native HTTP baseline without Redis: 200 requests, 10 workers, 0 errors, 118.29 requests/second; p50 75.378 ms and p95 132.341 ms. This HTTP run is not a cached/uncached comparison.
+The p95 reduction was about 73% in this controlled demo workload. Results are environment-dependent, use the small seeded timetable and exclude HTTP overhead. CI also passed all 17 tests (including 100 competing booking requests using 24 workers for 10 seats, verifying 10 confirmed and 90 waitlisted). Native HTTP baseline without Redis: 200 requests, 10 workers, 0 errors, 118.29 requests/second; p50 75.378 ms and p95 132.341 ms. This HTTP run is not a cached/uncached comparison.
 
 See [architecture notes](docs/architecture.md) for the domain model, invariants and event delivery design.
+
+## Phase 4 — Deployment and observability
+
+- Docker Compose deployment overlay with a Caddy HTTPS public entry point, private application/data ports, readiness probes and persistent volumes.
+- Optional Prometheus and Grafana monitoring, a provisioned ten-panel dashboard, outbox lag metrics and alert rules. Admin interfaces remain loopback-only.
+- Build-and-test CI validates the full container stack, API and Kafka notifications, monitoring, database backup/restore and AWS CloudFormation configuration.
+- AWS EC2 infrastructure template and an explicitly manual, OIDC-authenticated SSM deployment workflow for a configured account.
+
+See [the deployment and operations runbook](docs/deployment.md) for the local monitoring commands, secure host preparation, CI/CD setup, cost caveats and recovery steps. The project is not hosted on AWS yet: provisioning and deployment require explicit account/domain configuration and cost approval.
 
 ## Roadmap
 
 1. **Phase 1:** Search and route foundation.
 2. **Phase 2 (implemented):** Authentication, per-service-date inventory, concurrent seat booking, cancellation, PNR and waitlist.
 3. **Phase 3 (implemented):** Redis cache, Kafka events, background workers, retries and load tests.
-4. **Phase 4:** Docker deployment, AWS, observability and CI/CD.
+4. **Phase 4:** Docker deployment readiness, AWS infrastructure and manual deployment workflow, observability and CI/CD (cloud execution pending configuration).
 5. **Phase 5:** Measure bottlenecks and selectively introduce distributed services, Kubernetes and Terraform.
 
 This project's initial architecture deliberately uses a modular monolith. Additional infrastructure is introduced only when we have a concrete problem to solve.

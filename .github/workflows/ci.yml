@@ -45,3 +45,61 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run build
+  deployment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SWARAIL_SITE_ADDRESS: "http://:80"
+      SWARAIL_API_BASE: http://127.0.0.1
+      SWARAIL_SKIP_MANAGEMENT: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare ephemeral CI-only credentials
+        run: |
+          for key in SWARAIL_DB_PASSWORD SWARAIL_GRAFANA_PASSWORD; do
+            value=$(openssl rand -hex 32)
+            echo "::add-mask::$value"
+            echo "$key=$value" >> "$GITHUB_ENV"
+          done
+          jwt=$(openssl rand -base64 32)
+          echo "::add-mask::$jwt"
+          echo "SWARAIL_JWT_SECRET=$jwt" >> "$GITHUB_ENV"
+      - name: Validate isolated deployment configuration
+        run: |
+          docker compose -p swarail-deploy -f compose.yaml -f compose.deploy.yaml -f compose.monitoring.yaml config --format json |
+            python3 -c 'import json,sys; services=json.load(sys.stdin)["services"]; assert all(not services[n].get("ports") for n in ["db","redis","kafka","api","web"]); assert {str(p["published"]) for p in services["edge"]["ports"]}=={"80","443"}; assert all(p["host_ip"]=="127.0.0.1" for n in ["prometheus","grafana"] for p in services[n]["ports"])'
+      - name: Build and start the real deployment stack
+        run: docker compose -p swarail-deploy -f compose.yaml -f compose.deploy.yaml -f compose.monitoring.yaml up --build -d --wait --wait-timeout 240
+      - name: Verify APIs through the public entry point
+        run: |
+          python3 scripts/deployment_smoke.py
+          python3 scripts/smoke.py
+          python3 scripts/reservation_smoke.py
+      - name: Verify backup and restore on the disposable CI database
+        run: |
+          touch "$RUNNER_TEMP/swarail.env"
+          chmod 600 "$RUNNER_TEMP/swarail.env"
+          bash scripts/backup.sh "$RUNNER_TEMP/swarail.env" "$RUNNER_TEMP/swarail.dump"
+          compose=(docker compose -p swarail-deploy -f compose.yaml -f compose.deploy.yaml -f compose.monitoring.yaml)
+          "${compose[@]}" exec -T db createdb -U swarail swarail_restore
+          "${compose[@]}" exec -T db pg_restore -U swarail --no-owner --exit-on-error -d swarail_restore < "$RUNNER_TEMP/swarail.dump"
+          test "$("${compose[@]}" exec -T db psql -U swarail -d swarail_restore -Atc 'SELECT count(*) FROM stations')" = 12
+      - name: Service status on failure
+        if: failure()
+        run: |
+          docker compose -p swarail-deploy -f compose.yaml -f compose.deploy.yaml -f compose.monitoring.yaml ps -a
+          docker compose -p swarail-deploy -f compose.yaml -f compose.deploy.yaml -f compose.monitoring.yaml logs --tail=80 api kafka edge prometheus grafana
+      - name: Remove disposable containers and volumes
+        if: always()
+        run: docker compose -p swarail-deploy -f compose.yaml -f compose.deploy.yaml -f compose.monitoring.yaml down -v --remove-orphans
+  infrastructure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate AWS template against CloudFormation schemas
+        run: |
+          python -m pip install cfn-lint
+          cfn-lint -r ap-south-1 -t infra/aws/swarail-demo.yaml

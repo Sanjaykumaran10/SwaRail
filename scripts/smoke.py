@@ -24,7 +24,8 @@ def search(origin, destination, date=DATE, expected=200):
     return get("/api/trains/search?" + urlencode({"from": origin, "to": destination, "date": date}), expected)
 
 def main():
-    assert get("/actuator/health")["status"] == "UP"
+    if os.environ.get("SWARAIL_SKIP_MANAGEMENT") != "true":
+        assert get("/actuator/health")["status"] == "UP"
     assert len(get("/api/stations")) == 12
     results = search("SMVB", "TUP")
     assert [train["number"] for train in results] == ["SR101", "SR103", "SR105"]

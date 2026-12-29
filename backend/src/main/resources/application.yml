@@ -43,18 +43,31 @@ server:
   error:
     include-message: never
 management:
+  server:
+    port: ${MANAGEMENT_SERVER_PORT:${server.port}}
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        include: health,info,metrics,prometheus
   endpoint:
     health:
       show-details: never
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
 
   health:
     redis:
       enabled: false
 swarail:
+  security:
+    require-secure-config: ${SWARAIL_REQUIRE_SECURE_CONFIG:false}
   cache:
     enabled: ${SWARAIL_CACHE_ENABLED:false}
     ttl: PT5M
