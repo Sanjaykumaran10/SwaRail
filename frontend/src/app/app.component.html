@@ -2,7 +2,15 @@
   <div class="header-inner">
     <a class="brand" href="/" aria-label="SwaRail home"><span class="brand-icon"><span></span><span></span><span></span></span>Swa<span class="brand-accent">Rail</span></a>
     <span class="header-label">Journey planner</span>
-    <span class="demo-pill"><i></i> Demo timetable</span>
+    <div class="header-actions">
+      @if (authToken) {
+        <button type="button" class="nav-button" (click)="loadBookings()" [disabled]="bookingsBusy || cancellationBusy">My bookings</button>
+        <button type="button" class="nav-button subtle" (click)="logout()" [disabled]="bookingBusy || cancellationBusy">Sign out</button>
+      } @else {
+        <button type="button" class="nav-button" (click)="openAuth()">Sign in</button>
+      }
+      <span class="demo-pill"><i></i> Demo</span>
+    </div>
   </div>
 </header>
 <main>
@@ -22,6 +30,40 @@
     </div>
   </section>
   <div class="page">
+    @if (authMode) {
+      <section class="account-panel" id="account-panel" aria-label="Passenger account">
+        <div class="panel-heading"><div><h2>{{authMode === 'register' ? 'Create an account' : 'Sign in to SwaRail'}}</h2><p>Demo account — use a test email and password.</p></div><button type="button" class="close-button" aria-label="Close sign in" [disabled]="authBusy" (click)="authMode = null; authPassword = ''">×</button></div>
+        <form #accountForm="ngForm" (ngSubmit)="authenticate()" class="account-form">
+          @if (authMode === 'register') {
+            <label class="field"><span>Name</span><input name="accountName" [(ngModel)]="authName" autocomplete="name" required maxlength="80"></label>
+          }
+          <label class="field"><span>Email</span><input type="email" name="accountEmail" [(ngModel)]="authEmail" autocomplete="email" required maxlength="254"></label>
+          <label class="field"><span>Password</span><input type="password" name="accountPassword" [(ngModel)]="authPassword" [attr.autocomplete]="authMode === 'register' ? 'new-password' : 'current-password'" required [minlength]="authMode === 'register' ? 8 : 1" maxlength="72"></label>
+          <button class="primary-button" type="submit" [disabled]="accountForm.invalid || authBusy">{{authBusy ? 'Please wait…' : authMode === 'register' ? 'Create account' : 'Sign in'}}</button>
+        </form>
+        @if (authError) { <p class="error-banner" role="alert">{{authError}}</p> }
+        <p class="account-switch">{{authMode === 'register' ? 'Already registered?' : 'New to SwaRail?'}} <button type="button" class="link-button" [disabled]="authBusy" (click)="openAuth(authMode === 'register' ? 'login' : 'register')">{{authMode === 'register' ? 'Sign in' : 'Create an account'}}</button></p>
+      </section>
+    }
+    @if (authToken && showBookings) {
+      <section class="account-panel bookings-panel" id="my-bookings" aria-label="My bookings">
+        <div class="panel-heading"><div><h2>My bookings</h2><p>Signed in as {{accountName}}</p></div><div class="button-group"><button type="button" class="secondary-button" [disabled]="bookingsBusy || cancellationBusy" (click)="loadBookings()">Refresh</button><button type="button" class="close-button" aria-label="Close bookings" (click)="showBookings = false">×</button></div></div>
+        @if (bookingsBusy) { <p class="loading">Loading bookings…</p> }
+        @else if (bookingsError) { <p class="error-banner" role="alert">{{bookingsError}}</p> }
+        @else if (!bookings.length) { <p class="empty">No bookings yet. Search for a train to get started.</p> }
+        @for (booking of bookings; track booking.pnr) {
+          <article class="booking-summary">
+            <div class="booking-summary-top"><div><strong>{{booking.trainName}}</strong><small>{{booking.trainNumber}} · {{booking.fromCode}} → {{booking.toCode}}</small></div><span class="status-chip" [class.waitlisted]="booking.status === 'WAITLISTED'" [class.cancelled]="booking.status === 'CANCELLED'">{{booking.status}}</span></div>
+            <div class="summary-details"><div><small>PNR</small><strong>{{booking.pnr}}</strong></div><div><small>Departure</small><strong>{{dayLabel(booking.departure)}} · {{time(booking.departure)}}</strong></div><div><small>Seats</small><strong>{{booking.seatNumbers.length ? booking.seatNumbers.join(', ') : booking.quantity + ' requested'}}</strong></div></div>
+            @if (booking.cancellable) {
+              @if (cancellationPending === booking.pnr) {
+                <div class="cancel-confirm"><span>Cancel this reservation?</span><button type="button" class="danger-button" [disabled]="cancellationBusy" (click)="cancelBooking(booking.pnr)">{{cancellationBusy ? 'Cancelling…' : 'Confirm cancellation'}}</button><button type="button" class="link-button" [disabled]="cancellationBusy" (click)="cancellationPending = null">Keep booking</button></div>
+              } @else { <button type="button" class="link-button cancel-link" [disabled]="cancellationBusy" (click)="cancellationPending = booking.pnr">Cancel booking</button> }
+            }
+          </article>
+        }
+      </section>
+    }
     <section class="search-panel" aria-label="Train search">
       <div class="search-title"><h2>Find trains</h2><span>Direct routes · Daily services</span></div>
       @if (stationError) {
@@ -34,7 +76,7 @@
             <select name="origin" [(ngModel)]="from" [disabled]="stationsLoading || searchLoading" required>
               @if (stationsLoading) { <option value="">Loading stations…</option> }
               @for (station of stations; track station.code) {
-                <option [value]="station.code">{{station.city}} · {{station.code}} — {{station.name}}</option>
+                <option [value]="station.code">{{station.code}} · {{station.city}} — {{station.name}}</option>
               }
             </select>
           </label>
@@ -44,7 +86,7 @@
             <select name="destination" [(ngModel)]="to" [disabled]="stationsLoading || searchLoading" required>
               @if (stationsLoading) { <option value="">Loading stations…</option> }
               @for (station of stations; track station.code) {
-                <option [value]="station.code">{{station.city}} · {{station.code}} — {{station.name}}</option>
+                <option [value]="station.code">{{station.code}} · {{station.city}} — {{station.name}}</option>
               }
             </select>
           </label>
@@ -52,7 +94,7 @@
             <span>Journey date</span>
             <input type="date" name="date" [(ngModel)]="date" [min]="minDate" [max]="maxDate" [disabled]="searchLoading" required>
           </label>
-          <button type="submit" class="search-button" [disabled]="stationsLoading || searchLoading || !!stationError || stations.length < 2">
+          <button type="submit" class="search-button" [disabled]="stationsLoading || searchLoading || bookingBusy || !!stationError || stations.length < 2">
             {{searchLoading ? 'Searching…' : 'Search trains'}} <span aria-hidden="true">→</span>
           </button>
         </div>
@@ -92,7 +134,33 @@
               <div class="duration"><span>{{duration(train.durationMinutes)}}</span><div class="track"><i></i><i></i></div><small>Direct</small></div>
               <div class="journey-point arrival"><div class="time">{{time(train.arrival)}}</div><strong>{{train.toCode}}</strong><span>{{train.toName}}</span><small>{{dayLabel(train.arrival)}}</small></div>
             </div>
-            <div class="train-footer"><span>Configured train capacity: {{train.seatCapacity}} seats</span><button type="button" class="route-button" [attr.aria-expanded]="expanded === train.number" (click)="toggleRoute(train.number)">{{expanded === train.number ? 'Hide timetable' : 'View timetable'}} <span aria-hidden="true">{{expanded === train.number ? '−' : '+'}}</span></button></div>
+            <div class="train-footer"><span>Train capacity: {{train.seatCapacity}} seats</span><div class="button-group"><button type="button" class="route-button" [attr.aria-expanded]="expanded === train.number" (click)="toggleRoute(train.number)">{{expanded === train.number ? 'Hide timetable' : 'View timetable'}} <span aria-hidden="true">{{expanded === train.number ? '−' : '+'}}</span></button><button class="primary-button small-button" type="button" [disabled]="bookingBusy" (click)="openBooking(train)">{{bookingTrain?.number === train.number ? 'Close' : 'Check seats'}}</button></div></div>
+            @if (bookingTrain?.number === train.number) {
+              <section class="reservation-panel" [id]="'booking-' + train.number">
+                <div class="panel-heading"><div><h3>Seat reservation</h3><p>{{train.fromCode}} → {{train.toCode}} · {{dayLabel(train.departure)}} · {{time(train.departure)}}</p></div><button type="button" class="link-button" (click)="refreshAvailability()" [disabled]="availabilityBusy || bookingBusy">Refresh seats</button></div>
+                @if (availabilityBusy) { <p role="status" class="availability-text">Checking inventory…</p> }
+                @else if (availabilityError) { <p class="error-banner" role="alert">{{availabilityError}}</p> }
+                @else if (seats) { <p class="availability-text"><strong>{{seats.availableSeats}}</strong> seats available for this segment <small>· Availability can change before confirmation.</small></p> }
+                @if (bookingResult) {
+                  <div class="booking-success" role="status">
+                    <span class="status-chip" [class.waitlisted]="bookingResult.status === 'WAITLISTED'" [class.cancelled]="bookingResult.status === 'CANCELLED'">{{bookingResult.status}}</span>
+                    <h3>PNR {{bookingResult.pnr}}</h3>
+                    <p>{{bookingResult.seatNumbers.length ? 'Assigned seats: ' + bookingResult.seatNumbers.join(', ') : 'Waitlist request for ' + bookingResult.quantity + ' seat(s)'}}.</p>
+                    <button type="button" class="secondary-button" (click)="loadBookings()">View my bookings</button>
+                  </div>
+                } @else {
+                  <div class="reservation-fields">
+                    <label class="field"><span>Passengers</span><select name="quantity" [(ngModel)]="quantity" (ngModelChange)="newRequest()" [disabled]="bookingBusy">
+                      @for (count of [1,2,3,4,5,6]; track count) { <option [ngValue]="count">{{count}} {{count === 1 ? 'seat' : 'seats'}}</option> }
+                    </select></label>
+                    <label class="waitlist-check"><input type="checkbox" [(ngModel)]="allowWaitlist" (ngModelChange)="newRequest()" [disabled]="bookingBusy"> Join waitlist if seats are unavailable</label>
+                    <button type="button" class="primary-button" [disabled]="bookingBusy || availabilityBusy || !seats || (seats.availableSeats < quantity && !allowWaitlist && !bookingError)" (click)="reserve()">{{bookingBusy ? 'Submitting…' : !authToken ? 'Sign in to reserve' : seats && seats.availableSeats < quantity ? 'Join waitlist' : 'Reserve seats'}}</button>
+                  </div>
+                  @if (bookingError) { <p class="error-banner" role="alert">{{bookingError}}</p> }
+                  <p class="reservation-note">Demo booking only. No payment or passenger travel document required.</p>
+                }
+              </section>
+            }
             @if (expanded === train.number) {
               <div class="timetable">
                 <h3>Full route timetable</h3><p>Service starts {{dayLabel(train.serviceDate)}}. +1d indicates the following day.</p>
@@ -109,7 +177,7 @@
             }
           </article>
         }
-        @if (results.length) { <p class="booking-note">Live seat inventory and ticket booking will be introduced in Phase 2.</p> }
+        @if (results.length) { <p class="booking-note">Reservations use simulated inventory. No actual train tickets are issued.</p> }
       </section>
     }
   </div>

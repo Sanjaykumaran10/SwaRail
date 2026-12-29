@@ -24,6 +24,7 @@ services:
       DATABASE_URL: jdbc:postgresql://db:5432/swarail
       DATABASE_USER: swarail
       DATABASE_PASSWORD: ${SWARAIL_DB_PASSWORD:-swarail_local}
+      SWARAIL_JWT_SECRET: ${SWARAIL_JWT_SECRET:-}
     ports:
       - "127.0.0.1:8080:8080"
     mem_limit: 768m
