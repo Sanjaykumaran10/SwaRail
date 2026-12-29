@@ -1,0 +1,16 @@
+# Build outputs and dependencies
+backend/target/
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/
+frontend/out-tsc/
+*.log
+# Editor settings
+.idea/
+.vscode/
+*.iml
+.DS_Store
+# Real secrets (sample local defaults are intentionally documented)
+.env
+.env.*
+!.env.example

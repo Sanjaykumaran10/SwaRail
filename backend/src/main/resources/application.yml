@@ -1,0 +1,27 @@
+spring:
+  application:
+    name: swarail
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/swarail}
+    username: ${DATABASE_USER:swarail}
+    password: ${DATABASE_PASSWORD:swarail_local}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+  jackson:
+    time-zone: Asia/Kolkata
+server:
+  port: ${PORT:8080}
+  error:
+    include-message: never
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never

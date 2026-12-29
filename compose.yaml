@@ -1,0 +1,37 @@
+name: swarail
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: swarail
+      POSTGRES_USER: swarail
+      POSTGRES_PASSWORD: ${SWARAIL_DB_PASSWORD:-swarail_local}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - railway-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U swarail -d swarail"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+  api:
+    build: ./backend
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: jdbc:postgresql://db:5432/swarail
+      DATABASE_USER: swarail
+      DATABASE_PASSWORD: ${SWARAIL_DB_PASSWORD:-swarail_local}
+    ports:
+      - "127.0.0.1:8080:8080"
+    mem_limit: 768m
+  web:
+    build: ./frontend
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:4200:80"
+volumes:
+  railway-data:

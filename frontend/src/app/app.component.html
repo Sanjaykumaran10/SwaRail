@@ -1,0 +1,117 @@
+<header class="topbar">
+  <div class="header-inner">
+    <a class="brand" href="/" aria-label="SwaRail home"><span class="brand-icon"><span></span><span></span><span></span></span>Swa<span class="brand-accent">Rail</span></a>
+    <span class="header-label">Journey planner</span>
+    <span class="demo-pill"><i></i> Demo timetable</span>
+  </div>
+</header>
+<main>
+  <section class="hero">
+    <div class="hero-inner">
+      <div class="hero-content">
+        <p class="eyebrow">PLAN YOUR JOURNEY</p>
+        <h1>Where are you<br class="desktop-break"> heading next?</h1>
+        <p class="hero-copy">Explore direct trains, compare travel times, and see every stop along the way.</p>
+      </div>
+      <div class="rail-graphic" aria-hidden="true">
+        <div class="orbit orbit-a"></div><div class="orbit orbit-b"></div>
+        <div class="rail-line"></div>
+        <div class="graphic-stop stop-one"></div><div class="graphic-stop stop-two"></div><div class="graphic-stop stop-three"></div>
+        <span class="graphic-tag tag-one">Bengaluru</span><span class="graphic-tag tag-two">Tiruppur</span><span class="graphic-tag tag-three">Coimbatore</span>
+      </div>
+    </div>
+  </section>
+  <div class="page">
+    <section class="search-panel" aria-label="Train search">
+      <div class="search-title"><h2>Find trains</h2><span>Direct routes · Daily services</span></div>
+      @if (stationError) {
+        <div class="error-banner" role="alert">{{ stationError }} <button class="text-button" type="button" (click)="loadStations()">Retry</button></div>
+      }
+      <form (ngSubmit)="search()">
+        <div class="fields">
+          <label class="field">
+            <span>From</span>
+            <select name="origin" [(ngModel)]="from" [disabled]="stationsLoading || searchLoading" required>
+              @if (stationsLoading) { <option value="">Loading stations…</option> }
+              @for (station of stations; track station.code) {
+                <option [value]="station.code">{{station.city}} · {{station.code}} — {{station.name}}</option>
+              }
+            </select>
+          </label>
+          <button class="swap" type="button" aria-label="Swap origin and destination" title="Swap stations" [disabled]="stationsLoading || searchLoading" (click)="swap()">⇄</button>
+          <label class="field">
+            <span>To</span>
+            <select name="destination" [(ngModel)]="to" [disabled]="stationsLoading || searchLoading" required>
+              @if (stationsLoading) { <option value="">Loading stations…</option> }
+              @for (station of stations; track station.code) {
+                <option [value]="station.code">{{station.city}} · {{station.code}} — {{station.name}}</option>
+              }
+            </select>
+          </label>
+          <label class="field date-field">
+            <span>Journey date</span>
+            <input type="date" name="date" [(ngModel)]="date" [min]="minDate" [max]="maxDate" [disabled]="searchLoading" required>
+          </label>
+          <button type="submit" class="search-button" [disabled]="stationsLoading || searchLoading || !!stationError || stations.length < 2">
+            {{searchLoading ? 'Searching…' : 'Search trains'}} <span aria-hidden="true">→</span>
+          </button>
+        </div>
+      </form>
+      @if (searchError) { <div class="error-banner" role="alert">{{searchError}}</div> }
+    </section>
+
+    @if (!searchAttempted) {
+      <section class="intro">
+        <span class="intro-mark" aria-hidden="true">⇢</span>
+        <div><h2>Your next journey starts here</h2><p>Select your stations and journey date to find matching trains. All times are local to India.</p></div>
+      </section>
+    } @else {
+      <section class="results" aria-live="polite">
+        <div class="results-header">
+          <div>
+            <h2>{{stationLabel(activeSearch!.from)}} <span class="arrow">→</span> {{stationLabel(activeSearch!.to)}}</h2>
+            <p>{{dayLabel(activeSearch!.date)}} · {{searchLoading ? 'Searching timetable…' : results.length + (results.length === 1 ? ' train found' : ' trains found')}}</p>
+          </div>
+          @if (results.length) {
+            <label class="sort-label">Sort by <select [(ngModel)]="sort"><option value="departure">Departure</option><option value="duration">Duration</option></select></label>
+          }
+        </div>
+        @if (searchLoading) {
+          <div class="loading" role="status"><span class="spinner"></span> Checking available routes…</div>
+        } @else if (!searchError && results.length === 0) {
+          <div class="empty"><h3>No direct trains found</h3><p>Try a different station pair. This demo only includes a limited network of daily services.</p></div>
+        }
+        @for (train of sortedResults; track train.number) {
+          <article class="train-card">
+            <div class="train-top">
+              <div class="train-name"><div class="train-symbol" aria-hidden="true">▤</div><div><strong>{{train.name}}</strong><span>{{train.number}} · {{train.type}}</span></div></div>
+              <span class="service-chip">Daily</span>
+            </div>
+            <div class="journey">
+              <div class="journey-point"><div class="time">{{time(train.departure)}}</div><strong>{{train.fromCode}}</strong><span>{{train.fromName}}</span><small>{{dayLabel(train.departure)}}</small></div>
+              <div class="duration"><span>{{duration(train.durationMinutes)}}</span><div class="track"><i></i><i></i></div><small>Direct</small></div>
+              <div class="journey-point arrival"><div class="time">{{time(train.arrival)}}</div><strong>{{train.toCode}}</strong><span>{{train.toName}}</span><small>{{dayLabel(train.arrival)}}</small></div>
+            </div>
+            <div class="train-footer"><span>Configured train capacity: {{train.seatCapacity}} seats</span><button type="button" class="route-button" [attr.aria-expanded]="expanded === train.number" (click)="toggleRoute(train.number)">{{expanded === train.number ? 'Hide timetable' : 'View timetable'}} <span aria-hidden="true">{{expanded === train.number ? '−' : '+'}}</span></button></div>
+            @if (expanded === train.number) {
+              <div class="timetable">
+                <h3>Full route timetable</h3><p>Service starts {{dayLabel(train.serviceDate)}}. +1d indicates the following day.</p>
+                @if (routeLoading) {<p role="status">Loading timetable…</p>}
+                @else if (routeError) {<p class="error-banner" role="alert">{{routeError}}</p>}
+                @else {
+                  <div class="table-wrap"><table><thead><tr><th scope="col">Station</th><th scope="col">Arrival</th><th scope="col">Departure</th></tr></thead><tbody>
+                    @for (stop of activeStops; track stop.order) {
+                      <tr [class.highlight-stop]="stop.code === train.fromCode || stop.code === train.toCode"><td><strong>{{stop.code}}</strong> {{stop.name}}</td><td>{{stopTime(stop.arrivalMinute)}}</td><td>{{stopTime(stop.departureMinute)}}</td></tr>
+                    }
+                  </tbody></table></div>
+                }
+              </div>
+            }
+          </article>
+        }
+        @if (results.length) { <p class="booking-note">Live seat inventory and ticket booking will be introduced in Phase 2.</p> }
+      </section>
+    }
+  </div>
+</main>
+<footer><span>SwaRail</span><p>Independent learning project. Fictional timetables, not a railway booking service.</p></footer>
