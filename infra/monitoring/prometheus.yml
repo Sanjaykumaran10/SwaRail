@@ -6,5 +6,15 @@ rule_files:
 scrape_configs:
   - job_name: swarail-api
     metrics_path: /actuator/prometheus
-    static_configs:
-      - targets: ["api:9090"]
+    dns_sd_configs:
+      - names: ["api"]
+        type: A
+        port: 9090
+        refresh_interval: 10s
+  - job_name: swarail-worker
+    metrics_path: /actuator/prometheus
+    dns_sd_configs:
+      - names: ["worker"]
+        type: A
+        port: 9090
+        refresh_interval: 10s

@@ -3,6 +3,9 @@ services:
   api:
     environment:
       MANAGEMENT_SERVER_PORT: "9090"
+  worker:
+    environment:
+      MANAGEMENT_SERVER_PORT: "9090"
   prometheus:
     image: prom/prometheus:v3.5.0
     restart: unless-stopped

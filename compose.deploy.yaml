@@ -25,6 +25,13 @@ services:
       SWARAIL_REQUIRE_SECURE_CONFIG: "true"
       MANAGEMENT_SERVER_PORT: "9090"
     ports: !reset []
+  worker:
+    <<: *run
+    environment:
+      DATABASE_PASSWORD: "${SWARAIL_DB_PASSWORD:?Set a strong database password}"
+      SWARAIL_JWT_SECRET: "${SWARAIL_JWT_SECRET:?Set a stable random signing key}"
+      SWARAIL_REQUIRE_SECURE_CONFIG: "true"
+      MANAGEMENT_SERVER_PORT: "9090"
   web:
     <<: *run
     ports: !reset []

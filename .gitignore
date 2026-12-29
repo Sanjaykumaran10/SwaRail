@@ -19,3 +19,9 @@ frontend/out-tsc/
 __pycache__/
 *.pyc
 *.dump
+# Local Terraform provider cache and state (may contain environment details)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+.terraform.lock.hcl

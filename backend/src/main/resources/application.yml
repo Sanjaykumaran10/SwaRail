@@ -66,6 +66,10 @@ management:
     redis:
       enabled: false
 swarail:
+  api:
+    enabled: ${SWARAIL_API_ENABLED:true}
+  lab:
+    instance-header: ${SWARAIL_LAB_INSTANCE_HEADER:false}
   security:
     require-secure-config: ${SWARAIL_REQUIRE_SECURE_CONFIG:false}
   cache:

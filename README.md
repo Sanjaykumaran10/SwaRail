@@ -41,7 +41,7 @@ Open:
 - Swagger UI: http://localhost:8080/swagger-ui/index.html
 - Health check: http://localhost:8080/actuator/health
 
-Ports intentionally bind only to the local machine. Docker Compose starts PostgreSQL, Redis, Kafka, the API and the web app. It persists PostgreSQL and Kafka data in named volumes; Redis is an ephemeral cache. Stop with `docker compose down`. Use `docker compose down -v` only if you intentionally want to delete local database data.
+Ports intentionally bind only to the local machine. Docker Compose starts PostgreSQL, Redis, Kafka, the API, the independent notification worker and the web app. It persists PostgreSQL and Kafka data in named volumes; Redis is an ephemeral cache. Stop with `docker compose down`. Use `docker compose down -v` only if you intentionally want to delete local database data.
 
 ### Native development
 
@@ -66,7 +66,7 @@ npm ci
 npm start
 ```
 
-Native development starts with cache and messaging disabled; bookings still create pending outbox events. To use Phase 3 services, set `SWARAIL_CACHE_ENABLED=true`, `SWARAIL_MESSAGING_ENABLED=true`, `REDIS_HOST`, `REDIS_PORT` and `KAFKA_BOOTSTRAP_SERVERS` for your running Redis/Kafka instances. Compose enables both features by default.
+Native development starts with cache and messaging disabled; bookings still create pending outbox events. To use Phase 3 services, set `SWARAIL_CACHE_ENABLED=true`, `SWARAIL_MESSAGING_ENABLED=true`, `REDIS_HOST`, `REDIS_PORT` and `KAFKA_BOOTSTRAP_SERVERS` for your running Redis/Kafka instances. Compose enables caching in the API and messaging in the independently deployed worker by default.
 
 Visit http://localhost:4200. The Angular dev proxy forwards /api to the backend. Set DATABASE_URL, DATABASE_USER and DATABASE_PASSWORD environment variables to override local defaults. If you already run PostgreSQL on port 5432, stop that instance before using the Compose database, or use your existing instance and native steps.
 
@@ -146,12 +146,20 @@ See [architecture notes](docs/architecture.md) for the domain model, invariants 
 
 See [the deployment and operations runbook](docs/deployment.md) for the local monitoring commands, secure host preparation, CI/CD setup, cost caveats and recovery steps. The project is not hosted on AWS yet: provisioning and deployment require explicit account/domain configuration and cost approval.
 
+## Phase 5 — Distributed systems lab
+
+- Stateless API replicas and independently scalable booking-event workers from one Spring Boot artifact (shared transactional PostgreSQL; not database-per-service microservices).
+- DNS-aware Nginx load balancing, stable shared JWT signing, worker outage/recovery and cross-replica booking concurrency checks.
+- Kubernetes deployments, readiness/liveness probes, ClusterIP services and single-replica stateful dependencies with persistent volume claims.
+- Terraform provisions the namespace and quota in a disposable local kind cluster, not AWS infrastructure. CI exercises real pod replacement and the multi-replica workload.
+- [Distributed systems runbook](docs/distributed-systems.md): local scaling, controlled benchmark, fault injection, Terraform and Kubernetes commands.
+
 ## Roadmap
 
 1. **Phase 1:** Search and route foundation.
 2. **Phase 2 (implemented):** Authentication, per-service-date inventory, concurrent seat booking, cancellation, PNR and waitlist.
 3. **Phase 3 (implemented):** Redis cache, Kafka events, background workers, retries and load tests.
 4. **Phase 4:** Docker deployment readiness, AWS infrastructure and manual deployment workflow, observability and CI/CD (cloud execution pending configuration).
-5. **Phase 5:** Measure bottlenecks and selectively introduce distributed services, Kubernetes and Terraform.
+5. **Phase 5:** Independently scalable API and notification worker, load balancing, recovery tests, Kubernetes and Terraform local lab.
 
 This project's initial architecture deliberately uses a modular monolith. Additional infrastructure is introduced only when we have a concrete problem to solve.

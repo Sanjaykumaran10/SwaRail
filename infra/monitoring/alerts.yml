@@ -2,13 +2,19 @@ groups:
   - name: swarail
     rules:
       - alert: SwaRailScrapeDown
-        expr: up{job="swarail-api"} == 0
+        expr: up{job="swarail-api"} == 0 or absent(up{job="swarail-api"})
         for: 1m
         labels: {severity: critical}
         annotations:
           summary: API metrics unavailable
+      - alert: SwaRailWorkerUnavailable
+        expr: up{job="swarail-worker"} == 0 or absent(up{job="swarail-worker"})
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: Background notification worker unavailable
       - alert: SwaRailOutboxDelayed
-        expr: swarail_outbox_oldest_age_seconds > 60
+        expr: max(swarail_outbox_oldest_age_seconds) > 60
         for: 1m
         labels: {severity: warning}
         annotations:
