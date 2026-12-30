@@ -25,3 +25,6 @@ __pycache__/
 *.tfstate.*
 *.tfplan
 .terraform.lock.hcl
+
+# Machine-specific development port overrides (never part of deployment)
+/compose.override.yaml
