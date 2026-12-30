@@ -43,6 +43,39 @@ Open:
 
 Ports intentionally bind only to the local machine. Docker Compose starts PostgreSQL, Redis, Kafka, the API, the independent notification worker and the web app. It persists PostgreSQL and Kafka data in named volumes; Redis is an ephemeral cache. Stop with `docker compose down`. Use `docker compose down -v` only if you intentionally want to delete local database data.
 
+### Windows setup notes
+
+Use Docker Desktop with the WSL 2 Linux-container backend. On a machine with limited memory, build the two images sequentially:
+
+```powershell
+docker compose build api
+docker compose build web
+docker compose up -d --no-build --wait
+docker compose ps
+```
+
+The API and worker share the same image. All six containers should become healthy. The repository preserves LF endings for Linux shell scripts, including the Nginx startup script, even when Git on Windows uses CRLF elsewhere.
+
+If port 5432 is occupied by an existing PostgreSQL instance, keep it running and put this machine-specific override in a new `compose.override.yaml` (Compose 2.24.4+; do not overwrite an existing override without reviewing it):
+
+```yaml
+services:
+  db:
+    ports: !override
+      - "127.0.0.1:5433:5432"
+```
+
+The default Compose command automatically loads this ignored local file. Applications inside Docker still use `db:5432`; SQL clients on Windows use `localhost:5433`. When explicitly selecting additional Compose files, include the local override as well. Validate with `docker compose config --quiet` before startup. Never remove database volumes to fix a port conflict.
+
+If an older Windows checkout failed with Nginx's `invalid parameter ":8080"`, first ensure you have this revision, then check `git ls-files --eol frontend/15-swarail-resolver.envsh`. If it still reports `w/crlf`, restore LF locally without altering the script's content:
+
+```powershell
+$p = (Resolve-Path .\frontend\15-swarail-resolver.envsh).Path
+[System.IO.File]::WriteAllText($p, ([System.IO.File]::ReadAllText($p) -replace "`r`n","`n"), [System.Text.UTF8Encoding]::new($false))
+docker compose build web
+docker compose up -d --no-deps --force-recreate --wait web
+```
+
 ### Native development
 
 Prerequisites: Java 21, Maven 3.9+, Node.js 24 LTS with npm, and PostgreSQL 17 (or start just the database with Docker Compose).
@@ -68,7 +101,7 @@ npm start
 
 Native development starts with cache and messaging disabled; bookings still create pending outbox events. To use Phase 3 services, set `SWARAIL_CACHE_ENABLED=true`, `SWARAIL_MESSAGING_ENABLED=true`, `REDIS_HOST`, `REDIS_PORT` and `KAFKA_BOOTSTRAP_SERVERS` for your running Redis/Kafka instances. Compose enables caching in the API and messaging in the independently deployed worker by default.
 
-Visit http://localhost:4200. The Angular dev proxy forwards /api to the backend. Set DATABASE_URL, DATABASE_USER and DATABASE_PASSWORD environment variables to override local defaults. If you already run PostgreSQL on port 5432, stop that instance before using the Compose database, or use your existing instance and native steps.
+Visit http://localhost:4200. The Angular dev proxy forwards /api to the backend. Set DATABASE_URL, DATABASE_USER and DATABASE_PASSWORD environment variables to override local defaults. If you already run PostgreSQL on port 5432, use the local Compose override above (or your existing instance for the native steps).
 
 ## REST API
 

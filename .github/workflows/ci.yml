@@ -38,6 +38,23 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v4
+      - name: Verify Linux scripts in a CRLF-enabled Git checkout
+        working-directory: .
+        run: |
+          set -euo pipefail
+          checkout="$(mktemp -d)"
+          git -c core.autocrlf=true checkout-index --all --prefix="$checkout/"
+          python3 - "$checkout" <<'PY'
+          from pathlib import Path
+          import subprocess
+          import sys
+          names = subprocess.check_output(["git", "ls-files", "-z", "--", "*.sh", "*.envsh"]).decode().split("\0")
+          paths = [name for name in names if name]
+          assert "frontend/15-swarail-resolver.envsh" in paths, "Nginx startup script missing"
+          for name in paths:
+              assert b"\r" not in (Path(sys.argv[1]) / name).read_bytes(), f"Linux script has CRLF: {name}"
+          print(f"Verified LF endings for {len(paths)} Linux scripts with core.autocrlf=true.")
+          PY
       - uses: actions/setup-node@v4
         with:
           node-version: 24
